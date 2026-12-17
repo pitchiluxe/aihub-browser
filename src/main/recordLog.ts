@@ -35,6 +35,13 @@ export interface RecordLog<T extends { id: string }> {
   clear(): void
   /** Resolves when any in-flight compaction has finished. For tests and shutdown. */
   idle(): Promise<void>
+  /**
+   * Load the log in the background: the file is read asynchronously and
+   * replayed in slices that yield to the event loop, so a large archive never
+   * blocks the main thread at once. A synchronous read that arrives first
+   * still works (and this then does nothing).
+   */
+  warm(): Promise<void>
 }
 
 export interface RecordLogOptions<T> {
@@ -58,6 +65,9 @@ export function createRecordLog<T extends { id: string }>(
   let records: Map<string, T> | null = null
   let newestFirst: T[] | null = null
   let linesOnDisk = 0
+  // The file ends in a torn line (a crash mid-append): the next append must
+  // start on a fresh line, or it is glued to the torn one and lost on replay.
+  let tornTail = false
   let compacting: Promise<void> | null = null
   // Bumped by clear(), so a compaction that started before it never swaps
   // its stale snapshot in over the emptied file.
@@ -65,6 +75,8 @@ export function createRecordLog<T extends { id: string }>(
   // Lines appended while a compaction is writing the replacement file. They
   // are newer than its snapshot, so they are re-appended after the swap.
   let appendedDuringCompaction: string[] | null = null
+
+  const yieldToLoop = () => new Promise<void>(r => setImmediate(r))
 
   const ensureDir = () => {
     const dir = dirname(file)
@@ -75,20 +87,43 @@ export function createRecordLog<T extends { id: string }>(
     while (map.size > cap) map.delete(map.keys().next().value as string)
   }
 
+  const replayLine = (line: string, map: Map<string, T>) => {
+    let parsed: any
+    try { parsed = JSON.parse(line) } catch { return } // torn tail after a crash
+    if (!parsed || typeof parsed.id !== 'string') return
+    map.delete(parsed.id)
+    // Evict per line, exactly as put() did live. Capping only at the end
+    // would resurrect records evicted before a later removal freed a slot.
+    if (!parsed[TOMBSTONE]) { map.set(parsed.id, parsed as T); evictOverCap(map) }
+  }
+
   const replay = (raw: string, map: Map<string, T>): number => {
     let lines = 0
     for (const line of raw.split('\n')) {
       if (!line) continue
       lines++
-      let parsed: any
-      try { parsed = JSON.parse(line) } catch { continue } // torn tail after a crash
-      if (!parsed || typeof parsed.id !== 'string') continue
-      map.delete(parsed.id)
-      // Evict per line, exactly as put() did live. Capping only at the end
-      // would resurrect records evicted before a later removal freed a slot.
-      if (!parsed[TOMBSTONE]) { map.set(parsed.id, parsed as T); evictOverCap(map) }
+      replayLine(line, map)
     }
     return lines
+  }
+
+  const readLegacy = (raw: string, map: Map<string, T>) => {
+    const old = legacy!.read(raw)
+    // Legacy arrays are newest first; the map wants oldest first.
+    for (let i = old.length - 1; i >= 0; i--) {
+      const r = old[i]
+      if (r && typeof r.id === 'string') { map.delete(r.id); map.set(r.id, r) }
+    }
+  }
+
+  const finishLoad = (map: Map<string, T>, lines: number, migrating: boolean) => {
+    linesOnDisk = lines
+    // Forces the compaction below, which writes the complete log.
+    if (migrating) linesOnDisk = Infinity
+    evictOverCap(map)
+    records = map
+    if (needsCompaction()) void compact()
+    return map
   }
 
   const load = (): Map<string, T> => {
@@ -100,29 +135,58 @@ export function createRecordLog<T extends { id: string }>(
     // compaction must not hide the whole archive behind those few lines).
     const migrating = !!legacy && fs.existsSync(legacy.file)
     if (migrating) {
-      try {
-        const old = legacy!.read(fs.readFileSync(legacy!.file, 'utf-8'))
-        // Legacy arrays are newest first; the map wants oldest first.
-        for (let i = old.length - 1; i >= 0; i--) {
-          const r = old[i]
-          if (r && typeof r.id === 'string') { map.delete(r.id); map.set(r.id, r) }
-        }
-      } catch { /* unreadable legacy file: start empty rather than not start */ }
+      try { readLegacy(fs.readFileSync(legacy!.file, 'utf-8'), map) } catch { /* unreadable legacy file: start empty rather than not start */ }
     }
-    try { linesOnDisk = replay(fs.readFileSync(file, 'utf-8'), map) } catch { /* no log yet */ }
-    // Forces the compaction below, which writes the complete log.
-    if (migrating) linesOnDisk = Infinity
-    evictOverCap(map)
-    records = map
-    if (needsCompaction()) void compact()
-    return map
+    let lines = 0
+    try {
+      const raw = fs.readFileSync(file, 'utf-8')
+      tornTail = raw.length > 0 && !raw.endsWith('\n')
+      lines = replay(raw, map)
+    } catch { /* no log yet */ }
+    return finishLoad(map, lines, migrating)
+  }
+
+  let warming: Promise<void> | null = null
+  const warm = (): Promise<void> => {
+    if (records) return Promise.resolve()
+    if (warming) return warming
+    warming = (async () => {
+      const map = new Map<string, T>()
+      const migrating = !!legacy && await fs.promises.access(legacy.file).then(() => true, () => false)
+      if (migrating) {
+        try { readLegacy(await fs.promises.readFile(legacy!.file, 'utf-8'), map) } catch { /* as in load() */ }
+      }
+      let raw = ''
+      try { raw = await fs.promises.readFile(file, 'utf-8') } catch { /* no log yet */ }
+      let lines = 0
+      let start = 0
+      while (start < raw.length) {
+        // A synchronous load() won the race: it read the same file, keep its result.
+        if (records) return
+        const sliceEnd = Math.min(raw.length, start + 256 * 1024)
+        let end = raw.indexOf('\n', sliceEnd)
+        if (end < 0) end = raw.length
+        for (const line of raw.slice(start, end).split('\n')) {
+          if (!line) continue
+          lines++
+          replayLine(line, map)
+        }
+        start = end + 1
+        await yieldToLoop()
+      }
+      if (records) return
+      tornTail = raw.length > 0 && !raw.endsWith('\n')
+      finishLoad(map, lines, migrating)
+    })().finally(() => { warming = null })
+    return warming
   }
 
   const append = (line: string) => {
     appendedDuringCompaction?.push(line)
     try {
       ensureDir()
-      fs.appendFileSync(file, line + '\n')
+      fs.appendFileSync(file, (tornTail ? '\n' : '') + line + '\n')
+      tornTail = false
       linesOnDisk++
     } catch {
       // Disk full or locked: memory stays correct; the next compaction
@@ -134,7 +198,6 @@ export function createRecordLog<T extends { id: string }>(
   const needsCompaction = () =>
     !compacting && records !== null && linesOnDisk > records.size * 1.5 + 200
 
-  const yieldToLoop = () => new Promise<void>(r => setImmediate(r))
 
   const compact = (): Promise<void> => {
     if (compacting) return compacting
@@ -157,6 +220,7 @@ export function createRecordLog<T extends { id: string }>(
         // Synchronous from here on: nothing may append between the swap and
         // re-appending the lines that arrived during the write.
         fs.renameSync(tmp, file)
+        tornTail = false
         const late = appendedDuringCompaction ?? []
         linesOnDisk = snapshot.length + late.length
         if (late.length) {
@@ -203,10 +267,11 @@ export function createRecordLog<T extends { id: string }>(
       records = new Map()
       newestFirst = null
       generation++
-      try { ensureDir(); fs.writeFileSync(file, '') } catch { /* next compaction repairs */ }
+      try { ensureDir(); fs.writeFileSync(file, ''); tornTail = false } catch { /* next compaction repairs */ }
       linesOnDisk = 0
       if (legacy) { try { fs.unlinkSync(legacy.file) } catch { /* already gone */ } }
     },
     idle() { return compacting ?? Promise.resolve() },
+    warm,
   }
 }

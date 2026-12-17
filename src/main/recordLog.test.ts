@@ -153,4 +153,47 @@ describe('createRecordLog', () => {
       expect(ids(createRecordLog<Rec>(file, { cap: 2, legacy: legacy() }))).toEqual(['c', 'b'])
     })
   })
+
+  describe('warm (background load)', () => {
+    const writeBig = (n: number) => {
+      let raw = ''
+      for (let i = 0; i < n; i++) raw += JSON.stringify({ id: `r${i % (n / 2)}`, text: 'x'.repeat(200) + i }) + '\n'
+      raw += JSON.stringify({ id: 'r1', $deleted: true }) + '\n' + '{"id":"torn'
+      fs.writeFileSync(file, raw)
+    }
+
+    it('loads the same records as a synchronous load, yielding while it replays', async () => {
+      writeBig(6000)
+      const expected = createRecordLog<Rec>(file).all()
+      const log = createRecordLog<Rec>(file, { sliceSize: 50 })
+      let ticks = 0
+      const counter = setInterval(() => ticks++, 0)
+      await log.warm()
+      clearInterval(counter)
+      expect(log.all()).toEqual(expected)
+      expect(log.get('r1')).toBeUndefined()
+      expect(ticks).toBeGreaterThan(0)
+    })
+
+    it('a synchronous read during warm wins, and writes after it are kept', async () => {
+      writeBig(2000)
+      const log = createRecordLog<Rec>(file)
+      const warming = log.warm()
+      log.put({ id: 'late', text: 'kept' })
+      await warming
+      expect(log.get('late')?.text).toBe('kept')
+      expect(ids(createRecordLog<Rec>(file))[0]).toBe('late')
+    })
+
+    it('applies the cap and honours a missing file', async () => {
+      const empty = createRecordLog<Rec>(join(dir, 'none.ndjson'))
+      await empty.warm()
+      expect(empty.all()).toEqual([])
+      writeBig(400)
+      const capped = createRecordLog<Rec>(file, { cap: 10 })
+      await capped.warm()
+      expect(capped.size()).toBe(10)
+      expect(capped.all()).toEqual(createRecordLog<Rec>(file, { cap: 10 }).all())
+    })
+  })
 })

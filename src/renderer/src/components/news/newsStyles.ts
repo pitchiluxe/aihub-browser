@@ -64,9 +64,18 @@ export const NEWS_CSS = `
 .nr-clock-time{font-variant-numeric:tabular-nums;font-size:15.5px;font-weight:700;color:var(--text)}
 
 /* Desk bar */
-.nr-desks{position:sticky;top:10px;z-index:6;display:flex;gap:6px;overflow-x:auto;padding:7px;border-radius:18px;scrollbar-width:none;
-  mask-image:linear-gradient(90deg,transparent,#000 14px,#000 calc(100% - 14px),transparent)}
-.nr-desks::-webkit-scrollbar{display:none}
+.nr-desks{position:sticky;top:10px;z-index:6;display:flex;align-items:center;padding:7px;border-radius:18px}
+.nr-desks-scroll{position:relative;z-index:1;flex:1;min-width:0;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;overscroll-behavior-x:contain}
+.nr-desks-scroll::-webkit-scrollbar{display:none}
+.nr-desks[data-left="true"] .nr-desks-scroll{mask-image:linear-gradient(90deg,transparent 20px,#000 64px)}
+.nr-desks[data-right="true"] .nr-desks-scroll{mask-image:linear-gradient(90deg,#000 calc(100% - 64px),transparent calc(100% - 20px))}
+.nr-desks[data-left="true"][data-right="true"] .nr-desks-scroll{mask-image:linear-gradient(90deg,transparent 20px,#000 64px,#000 calc(100% - 64px),transparent calc(100% - 20px))}
+/* Arrows float over the faded ends so the bar keeps one width either way. */
+.nr-desks-arrow{position:absolute;top:50%;transform:translateY(-50%);z-index:2;width:32px;height:32px;border-radius:10px;display:flex!important;align-items:center;justify-content:center!important;
+  background:var(--glass-strong)!important;border:1px solid var(--edge)!important;color:var(--text)!important;box-shadow:var(--hi),0 4px 14px rgba(0,0,0,.35);transition:background .2s,border-color .2s}
+.nr-desks-arrow-l{left:7px}
+.nr-desks-arrow-r{right:7px}
+.nr-desks-arrow:hover{background:color-mix(in srgb,var(--desk) 30%,transparent)!important;border-color:color-mix(in srgb,var(--desk) 60%,transparent)!important}
 .nr-desk{position:relative;display:inline-flex!important;align-items:center;gap:7px;white-space:nowrap;padding:8px 14px!important;border-radius:12px;font-size:12.5px;font-weight:600;color:var(--muted)!important;transition:color .2s,background .2s,box-shadow .2s}
 .nr-desk:hover{color:#fff!important;background:color-mix(in srgb,var(--c) 14%,transparent)!important}
 .nr-desk[data-active="true"]{color:#fff!important;background:linear-gradient(180deg,color-mix(in srgb,var(--c) 92%,#fff 8%),color-mix(in srgb,var(--c) 80%,#000 20%))!important;

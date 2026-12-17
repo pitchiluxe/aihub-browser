@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react'
 import {
   RefreshCw, Loader2, Globe2, Landmark, Briefcase, Cpu, FlaskConical, HeartPulse, Trophy,
   Sparkles, UtensilsCrossed, Clapperboard, Newspaper, MapPin, ShieldCheck, ChefHat, PlayCircle,
-  X, Clock, ExternalLink, Wand2, Youtube, Flame, WifiOff,
+  X, Clock, ExternalLink, Wand2, Youtube, Flame, WifiOff, ChevronLeft, ChevronRight,
 } from 'lucide-react'
 import { COUNTRIES, canResolveImage, type DeskId, type DeskResult, type NewsStory, type Recipe } from '../../../../shared/news'
 import { faviconSourceUrl } from '../../../../shared/favicon'
@@ -74,6 +74,87 @@ export function timeAgo(ts: number, now = Date.now()): string {
 }
 
 const api = () => (window as any).electronAPI
+
+/**
+ * The desk bar is wider than most windows. A hidden horizontal scrollbar left
+ * the right-hand desks unreachable with a mouse wheel, so the bar gets arrow
+ * buttons at whichever edge has more desks, turns vertical wheel turns into
+ * sideways scrolling, and keeps the open desk in view.
+ */
+function DeskBar({ tab, onPick }: { tab: Tab; onPick: (t: Tab) => void }) {
+  const scroller = useRef<HTMLDivElement>(null)
+  const [edges, setEdges] = useState({ left: false, right: false })
+
+  const measure = useCallback(() => {
+    const el = scroller.current
+    if (!el) return
+    const left = el.scrollLeft > 2
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 2
+    setEdges(prev => (prev.left === left && prev.right === right ? prev : { left, right }))
+  }, [])
+
+  useEffect(() => {
+    const el = scroller.current
+    if (!el) return
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    // Non-passive so a vertical wheel turn can be turned into a sideways one
+    // without also scrolling the page underneath.
+    const onWheel = (e: WheelEvent) => {
+      if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return
+      const max = el.scrollWidth - el.clientWidth
+      const room = e.deltaY > 0 ? el.scrollLeft < max - 1 : el.scrollLeft > 1
+      if (!room) return // at the end: let the page scroll as usual
+      e.preventDefault()
+      el.scrollLeft = Math.max(0, Math.min(max, el.scrollLeft + e.deltaY))
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => { ro.disconnect(); el.removeEventListener('wheel', onWheel) }
+  }, [measure])
+
+  useEffect(() => {
+    // Only the bar moves: scrollIntoView would also scroll the page vertically.
+    const el = scroller.current
+    const active = el?.querySelector<HTMLElement>('[data-active="true"]')
+    if (!el || !active) return
+    const start = active.offsetLeft - 48
+    const end = active.offsetLeft + active.offsetWidth + 48 - el.clientWidth
+    if (el.scrollLeft > start) el.scrollTo({ left: Math.max(0, start) })
+    else if (el.scrollLeft < end) el.scrollTo({ left: end })
+  }, [tab])
+
+  const nudge = (dir: -1 | 1) => {
+    const el = scroller.current
+    if (el) el.scrollBy({ left: dir * Math.max(200, el.clientWidth * 0.7), behavior: 'smooth' })
+  }
+
+  return (
+    <nav className="nr-desks nr-panel" aria-label="News desks" data-left={edges.left} data-right={edges.right}>
+      {edges.left && (
+        <button className="nr-desks-arrow nr-desks-arrow-l" onClick={() => nudge(-1)} aria-label="Show earlier desks">
+          <ChevronLeft size={16} />
+        </button>
+      )}
+      <div className="nr-desks-scroll" ref={scroller} onScroll={measure}>
+        {DESKS.map(d => {
+          const Icon = d.icon
+          return (
+            <button key={d.id} onClick={() => onPick(d.id)} className="nr-desk"
+              data-active={d.id === tab} style={{ '--c': d.color } as React.CSSProperties}>
+              <Icon size={13} />{d.label}
+            </button>
+          )
+        })}
+      </div>
+      {edges.right && (
+        <button className="nr-desks-arrow nr-desks-arrow-r" onClick={() => nudge(1)} aria-label="Show more desks">
+          <ChevronRight size={16} />
+        </button>
+      )}
+    </nav>
+  )
+}
 
 export default function NewsPage({ onOpen }: { onOpen: (url: string) => void }) {
   const [tab, setTab] = useState<Tab>(() => {
@@ -188,17 +269,7 @@ export default function NewsPage({ onOpen }: { onOpen: (url: string) => void }) 
       </div>
 
       {/* ── Desk navigation ── */}
-      <nav className="nr-desks nr-panel">
-        {DESKS.map(d => {
-          const Icon = d.icon
-          return (
-            <button key={d.id} onClick={() => pick(d.id)} className="nr-desk"
-              data-active={d.id === tab} style={{ '--c': d.color } as React.CSSProperties}>
-              <Icon size={13} />{d.label}
-            </button>
-          )
-        })}
-      </nav>
+      <DeskBar tab={tab} onPick={pick} />
 
       <main className="nr-body">
         {tab === 'countries' && (

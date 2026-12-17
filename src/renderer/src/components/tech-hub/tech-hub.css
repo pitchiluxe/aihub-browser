@@ -436,6 +436,53 @@
 @keyframes th-rise { from { opacity: 0; transform: translateY(-8px) scale(.99); } }
 
 /* ── responsive ────────────────────────────────────────── */
+/* Job search: Hiring Cafe, boards, application tracker */
+.th-jobs { display: grid; gap: 16px; min-width: 0; }
+.th-jobs-boards, .th-cafe, .th-tracker { display: grid; gap: 14px; min-width: 0; }
+.th-jobs-tabs { display: flex; gap: 4px; overflow-x: auto; border-bottom: 1px solid var(--th-line); scrollbar-width: thin; }
+.tech-hub .th-jobs-tabs button { position: relative; display: flex; align-items: center; gap: 8px; flex-shrink: 0; height: 36px; padding: 0 14px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--th-text-2); font: 500 12.5px var(--th-mono); cursor: pointer; }
+.tech-hub .th-jobs-tabs button:hover { color: var(--th-text); }
+.tech-hub .th-jobs-tabs button[aria-selected="true"] { color: var(--th-accent); border-bottom-color: var(--th-accent); }
+.th-jobs-count { min-width: 18px; padding: 1px 6px; border-radius: 99px; background: var(--th-bg-3); color: var(--th-text-2); font-size: 10.5px; text-align: center; }
+.th-jobs-alert { display: inline-flex; color: var(--th-amber); }
+.th-cafe-hero { display: flex; gap: 14px; align-items: flex-start; padding: 16px; border: 1px solid var(--th-line-2); border-radius: 10px; background: linear-gradient(135deg, #ffbe5c14, transparent 60%), var(--th-bg-1); }
+.th-cafe-mark { display: grid; place-items: center; width: 44px; height: 44px; flex-shrink: 0; border-radius: 10px; background: #ffbe5c22; color: var(--th-amber); }
+.th-cafe-hero h3 { margin: 0 0 4px; font-size: 17px; font-weight: 650; }
+.th-cafe-hero p { margin: 0; max-width: 72ch; color: var(--th-text-2); font-size: 13.5px; line-height: 1.6; }
+.th-cafe-tips { display: grid; gap: 6px; margin: 0; padding-left: 18px; list-style: disc; color: var(--th-text-2); font-size: 13px; line-height: 1.6; }
+.th-cafe-tips strong { color: var(--th-text); }
+.tech-hub .th-link { padding: 0; border: 0; background: none; color: var(--th-accent); font: inherit; text-decoration: underline; cursor: pointer; }
+.tech-hub .th-card-featured { border-color: #ffbe5c66; background: linear-gradient(135deg, #ffbe5c12, transparent 70%), var(--th-bg-1); }
+.th-tracker-stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.tech-hub .th-tracker-stat { display: grid; gap: 2px; padding: 10px 12px; border: 1px solid var(--th-line); border-radius: 8px; background: var(--th-bg-1); color: var(--th-text-2); text-align: left; cursor: pointer; font: 500 11.5px var(--th-mono); }
+.th-tracker-stat strong { font: 650 20px var(--th-sans); color: var(--th-text); }
+.tech-hub .th-tracker-stat[aria-pressed="true"] { border-color: var(--th-accent); background: var(--th-accent-dim); }
+.th-tracker-stat[data-status="Interview"] strong { color: var(--th-cyan); }
+.th-tracker-stat[data-status="Offer"] strong { color: var(--th-accent); }
+.th-tracker-stat[data-status="Rejected"] strong { color: var(--th-text-3); }
+.th-tracker-add { display: grid; grid-template-columns: 1fr 1fr 1.4fr auto; gap: 8px; }
+.th-tracker-add input[aria-invalid="true"] { border-color: var(--th-red); }
+.th-tracker-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.th-tracker-row { display: grid; grid-template-columns: minmax(160px, 1.2fr) 130px minmax(140px, 1.6fr) 64px; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--th-line); border-left: 3px solid var(--th-line-2); border-radius: 8px; background: var(--th-bg-1); }
+.th-tracker-row[data-status="Applied"] { border-left-color: var(--th-amber); }
+.th-tracker-row[data-status="Interview"] { border-left-color: var(--th-cyan); }
+.th-tracker-row[data-status="Offer"] { border-left-color: var(--th-accent); }
+.th-tracker-row[data-status="Rejected"] { opacity: .6; }
+.th-tracker-main { display: grid; gap: 1px; min-width: 0; }
+.th-tracker-main strong { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.th-tracker-main span { color: var(--th-text-2); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.th-tracker-main small { display: flex; align-items: center; gap: 8px; color: var(--th-text-3); font: 400 11px var(--th-mono); }
+.th-tracker-flag { display: inline-flex; align-items: center; gap: 3px; color: var(--th-amber); font-style: normal; }
+.th-tracker-actions { display: flex; justify-content: flex-end; gap: 4px; }
+.tech-hub .th-icon { display: grid; place-items: center; width: 30px; height: 30px; border: 1px solid var(--th-line); border-radius: 6px; background: none; color: var(--th-text-2); cursor: pointer; }
+.tech-hub .th-icon:hover { color: var(--th-text); border-color: var(--th-line-2); }
+
+@media (max-width: 980px) {
+  .th-tracker-add { grid-template-columns: 1fr 1fr; }
+  .th-tracker-row { grid-template-columns: 1fr auto; }
+  .th-tracker-notes { grid-column: 1 / -1; }
+  .th-tracker-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
 @media (max-width: 980px) {
   .th-hero { grid-template-columns: minmax(0, 1fr); }
   .th-toolbox { grid-template-columns: minmax(0, 1fr); }

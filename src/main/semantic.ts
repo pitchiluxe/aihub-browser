@@ -163,6 +163,9 @@ export function createSemanticIndex(appDir: string, embed: Embedder, rank: (type
     },
   })
 
+  // Read the index in the background from launch (see RecordLog.warm).
+  void store.warm()
+
   // Decoded vectors, built once. Search used to rebuild this map from the raw
   // store on every query; decoding base64 per query would be worse still.
   let cache: Map<string, number[]> | null = null
@@ -176,6 +179,7 @@ export function createSemanticIndex(appDir: string, embed: Embedder, rank: (type
     if (running) return
     running = true
     try {
+      await store.warm()
       while (queue.length) {
         const doc = queue.shift()!
         const input = embeddingInput(doc)

@@ -20,7 +20,11 @@ export interface YtState {
   state: number
   ad: boolean
   error: string | null
+  /** YouTube's internal playback failure code, when the player died without a message. */
+  failed?: string | null
 }
+
+import { PlayerWatch } from './playerWatch'
 
 const POLL_MS = 150
 const YT_BUFFERING = 3
@@ -71,6 +75,12 @@ export class YouTubeDeck {
   private polling = false
   private videoStream: MediaStream | null = null
   private videoUsers = 0
+  private keyLock = false
+  /** Watches a wanted song for a player that stopped making progress. */
+  private watch = new PlayerWatch()
+  private reviving = false
+  /** The player could not be revived: the song counts as ended so the set moves on. */
+  private gaveUp = false
   readonly videoEl: HTMLVideoElement
 
   constructor(private deck: 'A' | 'B' | 'C' | 'D', host: HTMLElement, private onChange: () => void) {
@@ -105,6 +115,8 @@ export class YouTubeDeck {
     this.reportedT = 0
     this.reportedAt = performance.now()
     this.seq++
+    this.gaveUp = false
+    this.watch.reset(performance.now())
     this.onChange()
     const r: { ok: boolean; error?: string; state?: YtState } = await ytBridge().load(this.deck, id)
       .catch(() => ({ ok: false, error: 'The YouTube player could not start' }))
@@ -141,9 +153,11 @@ export class YouTubeDeck {
     if (!this.videoId) return
     this.want = true
     if (this.ended) { this.ended = false; this.reportedT = 0 }
+    this.gaveUp = false
     this.paused = false
     this.reportedAt = performance.now()
     this.seq++
+    this.watch.reset(performance.now(), this.reportedT, false)
     void ytBridge().cmd(this.deck, 'play')
   }
 
@@ -160,7 +174,9 @@ export class YouTubeDeck {
     this.reportedT = t
     this.reportedAt = performance.now()
     this.ended = false
+    this.gaveUp = false
     this.seq++
+    this.watch.reset(performance.now(), t, false)
     void ytBridge().cmd(this.deck, 'seek', t)
   }
 
@@ -173,7 +189,7 @@ export class YouTubeDeck {
     void ytBridge().cmd(this.deck, 'rate', r)
   }
 
-  setKeyLock(on: boolean): void { void ytBridge().cmd(this.deck, 'keyLock', on) }
+  setKeyLock(on: boolean): void { this.keyLock = on; void ytBridge().cmd(this.deck, 'keyLock', on) }
 
   /** Only used when capture failed and the player is heard directly. */
   private lastVol = -1
@@ -318,7 +334,7 @@ export class YouTubeDeck {
       if (s.error !== this.error && s.error) { this.error = s.error; changed = true }
       // Reports sent before the latest command describe the old state.
       if (seq === this.seq) {
-        const ended = s.ended || s.state === 0
+        const ended = s.ended || s.state === 0 || this.gaveUp
         const buffering = s.state === YT_BUFFERING
         if (ended !== this.ended) { this.ended = ended; if (ended) this.want = false; changed = true }
         if (buffering !== this.buffering) { this.buffering = buffering; changed = true }
@@ -332,9 +348,60 @@ export class YouTubeDeck {
           if (paused !== this.paused) { this.paused = paused; changed = true }
         }
       }
+      if (seq === this.seq && !this.reviving && !this.loading) {
+        const action = this.watch.report(performance.now(), s, this.want && !this.ended, !!s.failed)
+        if (action === 'revive') void this.revive()
+        else if (action === 'give-up') { this.giveUp(); changed = true }
+      }
       if (changed) this.onChange()
     } finally {
       this.polling = false
     }
+  }
+
+  /**
+   * The player stopped making progress while the song should be playing:
+   * load the same video again in the same player and carry on from the last
+   * position it really played. The capture is of the player's page, which
+   * stays, so the sound comes back through the same deck.
+   */
+  private async revive(): Promise<void> {
+    const id = this.videoId
+    if (!id || this.reviving) return
+    this.reviving = true
+    const gen = this.gen
+    const at = this.watch.goodT
+    console.warn(`[dj-audio] deck ${this.deck}: the YouTube player stopped at ${at.toFixed(1)} s; reloading it`)
+    this.buffering = true
+    this.reportedT = at
+    this.reportedAt = performance.now()
+    this.onChange()
+    try {
+      const r = await ytBridge().load(this.deck, id).catch(() => ({ ok: false }))
+      if (gen !== this.gen || !r.ok) return // not revived: the next check gives up
+      this.seq++
+      this.lastVol = -1
+      if (this.captured) void ytBridge().cmd(this.deck, 'volume', 1)
+      void ytBridge().cmd(this.deck, 'rate', this.rate)
+      void ytBridge().cmd(this.deck, 'keyLock', this.keyLock)
+      if (at > 1) void ytBridge().cmd(this.deck, 'seek', at)
+      if (this.want) void ytBridge().cmd(this.deck, 'play')
+    } finally {
+      if (gen === this.gen) this.watch.reset(performance.now(), at, false)
+      this.reviving = false
+    }
+  }
+
+  /** Reviving did not help: let the song end here, so Automix and the AI DJ move on. */
+  private giveUp(): void {
+    console.warn(`[dj-audio] deck ${this.deck}: the YouTube player will not play; moving on`)
+    this.gaveUp = true
+    this.ended = true
+    this.want = false
+    this.buffering = false
+    this.reportedT = this.currentTime
+    this.reportedAt = performance.now()
+    this.seq++
+    void ytBridge().cmd(this.deck, 'pause')
   }
 }

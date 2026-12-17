@@ -9,6 +9,7 @@ import { careerPrompt, IAM_LAB, readLabs, TRACKS, type CareerMode } from './care
 import DevToolbox, { type ToolId } from './DevToolbox'
 import Finder, { type FinderAction } from './Finder'
 import InterviewCoach, { type InterviewRecord } from './InterviewCoach'
+import JobSearch from './JobSearch'
 import ResumeBuilder from './ResumeBuilder'
 import { isSectionId, SECTION_GROUPS, SECTIONS, sectionById, type SectionId } from './sections'
 import TechHubVideos from './TechHubVideos'
@@ -70,7 +71,6 @@ export default function TechHubPage({ onOpen }: { onOpen: (url: string) => void 
   const [tutorTopic, setTutorTopic] = useState('')
   const [finderOpen, setFinderOpen] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
-  const [location, setLocation] = useState('')
   const [drafts, setDrafts] = useState<Partial<Record<CareerMode, AiDraft>>>({})
   const [aiMode, setAiMode] = useState<CareerMode>()
   const ai = useAiRequest()
@@ -205,15 +205,6 @@ export default function TechHubPage({ onOpen }: { onOpen: (url: string) => void 
 
   const generatedLabs = drafts.labs ? readLabs(drafts.labs.content) : []
   const labs: Lab[] = [...(targetRole === 'IAM Analyst' ? [IAM_LAB] : []), ...generatedLabs]
-  const where = location.trim()
-  const jobBoards = [
-    { name: 'LinkedIn Jobs', note: 'Largest network; filter by Easy Apply and date posted.', url: `https://www.linkedin.com/jobs/search/?${new URLSearchParams({ keywords: targetRole, ...(where && { location: where }) })}` },
-    { name: 'Indeed', note: 'Broadest listing volume across company sizes.', url: `https://www.indeed.com/jobs?${new URLSearchParams({ q: targetRole, ...(where && { l: where }) })}` },
-    { name: 'Dice', note: 'Tech-only board, strong for contract and cleared roles.', url: `https://www.dice.com/jobs?${new URLSearchParams({ q: targetRole, ...(where && { location: where }) })}` },
-    { name: 'Google Jobs', note: 'Aggregates listings from many boards at once.', url: `https://www.google.com/search?${new URLSearchParams({ q: `${targetRole} jobs${where ? ` ${where}` : ''}`, ibp: 'htl;jobs' })}` },
-    { name: 'We Work Remotely', note: 'Remote-first roles worldwide.', url: `https://weworkremotely.com/remote-jobs/search?${new URLSearchParams({ term: targetRole })}` },
-    { name: 'USAJOBS', note: 'US federal government IT and cyber roles.', url: `https://www.usajobs.gov/Search/Results?${new URLSearchParams({ k: targetRole, ...(where && { l: where }) })}` },
-  ]
   const libraryItems = RESOURCES.filter(item => (libraryScope === 'all' || item.tracks === 'all' || item.tracks.includes(track.name))
     && (libraryKind === 'All' || item.kind === libraryKind)
     && `${item.name} ${item.description}`.toLowerCase().includes(librarySearch.trim().toLowerCase()))
@@ -226,7 +217,7 @@ export default function TechHubPage({ onOpen }: { onOpen: (url: string) => void 
     if (!quizLog.length) steps.push({ label: 'Take a 5-question quiz', detail: 'Find weak spots in under three minutes.', id: 'tutor' })
     if (!interviewLog.length) steps.push({ label: 'Answer one mock interview question', detail: 'Scored feedback with a model answer.', id: 'interview' })
     if (!certPlan.length) steps.push({ label: 'Pick a certification path', detail: 'Only the ones that matter for this role.', id: 'certs' })
-    steps.push({ label: 'Search live openings', detail: 'Six boards, your role prefilled.', id: 'jobs' })
+    steps.push({ label: 'Search live openings', detail: 'Hiring Cafe and seven boards, plus an application tracker.', id: 'jobs' })
     return steps.slice(0, 3)
   }, [known.length, drafts.roadmap, labsSaved.length, quizLog.length, interviewLog.length, certPlan.length, targetRole, track.name])
 
@@ -425,15 +416,7 @@ export default function TechHubPage({ onOpen }: { onOpen: (url: string) => void 
                 {section === 'interview' && <InterviewCoach role={targetRole} experience={profile.experience} history={interviewLog} onOpen={open}
                   onRecord={record => setInterviewLog(current => [...current, record].slice(-50))} />}
 
-                {section === 'jobs' && <>
-                  <p className="th-lede">Live listings for <strong>{targetRole || 'your chosen role'}</strong>. When the same requirement shows up again and again, add it to your skill tracker.</p>
-                  <label className="th-search th-search-wide"><span>location</span><input value={location} onChange={event => setLocation(event.target.value)} maxLength={100} placeholder="City, region, or Remote" aria-label="Location" /></label>
-                  <div className="th-resource-grid">{jobBoards.map(board => <button key={board.name} className="th-card" disabled={!targetRole} onClick={() => open(board.url)}>
-                    <span className="th-card-head"><code>{new URL(board.url).hostname.replace(/^www\./, '')}</code><ArrowUpRight size={14} aria-hidden="true" /></span>
-                    <strong>{board.name}</strong><small>{board.note}</small>
-                  </button>)}</div>
-                  <p className="th-note">Tip: search “{targetRole || 'your role'}” plus a tool you know (e.g. “Splunk”, “Terraform”) to find roles that match your evidence.</p>
-                </>}
+                {section === 'jobs' && <JobSearch role={targetRole} onOpen={open} />}
 
                 {section === 'news' && <>
                   <div className="th-filter-bar">

@@ -37,6 +37,8 @@ export interface YtDeckState {
   state: number
   ad: boolean
   error: string | null
+  /** YouTube's internal playback failure code (e.g. a rejected stream), with no message shown. */
+  failed: string | null
 }
 
 const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/
@@ -115,10 +117,25 @@ async function inFrame<T>(p: Player, code: string): Promise<T | null> {
   }
 }
 
-async function ensurePlayer(owner: WebContents, deck: YtDeckId): Promise<Player> {
+/** Players still being created, so two loads at once share one instead of leaking a second. */
+const creating = new Map<string, Promise<Player>>()
+
+function ensurePlayer(owner: WebContents, deck: YtDeckId): Promise<Player> {
   const key = keyOf(owner, deck)
   const existing = players.get(key)
-  if (existing && !existing.host.dead()) return existing
+  if (existing && !existing.host.dead()) return Promise.resolve(existing)
+  const pending = creating.get(key)
+  if (pending) return pending
+  // Automix preloading, the waveform scan and a click could all ask for the
+  // same deck at once; each used to build its own hidden YouTube player, and
+  // the extras were never closed — they kept streaming and decoding video in
+  // the background until the app ground to a halt.
+  const job = createPlayer(owner, deck, key).finally(() => creating.delete(key))
+  creating.set(key, job)
+  return job
+}
+
+async function createPlayer(owner: WebContents, deck: YtDeckId, key: string): Promise<Player> {
 
   const webPreferences = {
     sandbox: true,
@@ -142,7 +159,12 @@ async function ensurePlayer(owner: WebContents, deck: YtDeckId): Promise<Player>
   })
   // Silent until the DJ page reports a working capture (or asks for sound as a fallback).
   wc.setAudioMuted(true)
-  await wc.loadURL(`data:text/html;base64,${Buffer.from(WRAPPER).toString('base64')}`)
+  try {
+    await wc.loadURL(`data:text/html;base64,${Buffer.from(WRAPPER).toString('base64')}`)
+  } catch (err) {
+    host.destroy()
+    throw err
+  }
 
   const player: Player = { host, videoId: null, gen: 0, showVideo: false }
   players.set(key, player)
@@ -221,6 +243,8 @@ const STATE_JS = `(() => {
   const ready = !!(p && typeof p.getPlayerState === 'function' && v)
   let d = 0
   try { d = (p && p.getDuration && p.getDuration()) || 0 } catch {}
+  let failed = null
+  try { const vd = p && p.getVideoData && p.getVideoData(); failed = (vd && vd.errorCode) || null } catch {}
   if (!d && v && isFinite(v.duration)) d = v.duration
   return {
     ready,
@@ -230,6 +254,7 @@ const STATE_JS = `(() => {
     ended: v ? v.ended : false,
     state: ready ? p.getPlayerState() : -1,
     ad: !!(p && p.classList && p.classList.contains('ad-showing')),
+    failed: failed ? String(failed).slice(0, 80) : null,
     error: errShown ? ((err.innerText || 'This YouTube video could not be played').split('\\n').filter(Boolean)[0] || '').slice(0, 160) : null,
   }
 })()`

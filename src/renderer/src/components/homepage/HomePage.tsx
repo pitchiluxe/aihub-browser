@@ -44,7 +44,9 @@ export default function HomePage({ onNavigate }: Props) {
     removeBookmark: s.removeBookmark, setAddBookmarkOpen: s.setAddBookmarkOpen,
   })))
   const [view,            setView]            = useState<'grid' | 'sphere'>('grid')
-  const [time,            setTime]            = useState(new Date())
+  // Day-level date only: the ticking seconds live in <ClockText>, so the
+  // whole page (bookmark grid, widgets, sphere) no longer re-renders every second.
+  const [time,            setTime]            = useState(() => new Date())
   const [recommendations, setRecommendations] = useState<Recommendation[]>([])
   const [loadingRecs,     setLoadingRecs]     = useState(false)
   const [greeting,        setGreeting]        = useState('')
@@ -52,9 +54,14 @@ export default function HomePage({ onNavigate }: Props) {
   const [bmToast,         setBmToast]         = useState<{ msg: string; ok: boolean } | null>(null)
 
   useEffect(() => {
-    // Clock shows HH:MM:SS — update every second to animate seconds display.
-    const t = setInterval(() => setTime(new Date()), 1000)
-    return () => clearInterval(t)
+    let t: ReturnType<typeof setTimeout>
+    const schedule = () => {
+      const now = new Date()
+      const nextMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 1)
+      t = setTimeout(() => { setTime(new Date()); schedule() }, nextMidnight.getTime() - now.getTime())
+    }
+    schedule()
+    return () => clearTimeout(t)
   }, [])
 
   useEffect(() => {
@@ -135,7 +142,6 @@ export default function HomePage({ onNavigate }: Props) {
     }
   }
 
-  const timeStr = time.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
   const dateStr = time.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })
 
   const totalPages = Math.ceil(bookmarks.length / ITEMS_PER_PAGE)
@@ -203,7 +209,7 @@ export default function HomePage({ onNavigate }: Props) {
                     ? `0 0 40px ${holiday.colors[0]}59, 0 0 80px ${holiday.colors[1]}26`
                     : '0 0 40px rgb(var(--ds-accent) / 0.30), 0 0 80px rgb(var(--ds-accent) / 0.12)',
               }}>
-              {timeStr}
+              <ClockText />
             </div>
             <div className={`text-xs mt-2 font-medium tracking-wide ${isLight ? 'text-slate-400' : 'text-slate-500'}`}>
               {holiday?.greeting || greeting} &nbsp;·&nbsp; {dateStr}
@@ -803,3 +809,13 @@ const RecentActivity = memo(function RecentActivity({ isLight, onNavigate }: { i
     </div>
   )
 })
+
+/** The seconds-ticking clock, isolated so only this text re-renders each second. */
+function ClockText() {
+  const [now, setNow] = useState(() => new Date())
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), 1000)
+    return () => clearInterval(t)
+  }, [])
+  return <>{now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</>
+}

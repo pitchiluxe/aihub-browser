@@ -164,6 +164,14 @@ app.commandLine.appendSwitch('enable-zero-copy')
 // caching is configured through app.configureHostResolver — see applyDoh — not
 // 'host-resolver-rules', which only accepts MAP/EXCLUDE rules, never TTLs.)
 app.commandLine.appendSwitch('enable-quic')
+// Keep renderers with no visible frame at normal process priority. Chromium
+// otherwise drops them to background priority, and that includes the DJ's
+// hidden YouTube deck players: on a busy or slower PC a deck took ~20 s to load
+// (often past its timeout) instead of ~1 s, so Automix kept skipping songs and
+// playing decks starved until YouTube dropped the stream. backgroundThrottling
+// :false only covers timers and animation, not process priority. Background
+// tabs are still put to sleep by the tab sleeper, so they do not compete.
+app.commandLine.appendSwitch('disable-renderer-backgrounding')
 
 // ── Single-instance lock — prevent cache conflicts ─────────────────────────
 // If a second instance launches, focus the existing window instead.
@@ -4787,6 +4795,9 @@ const rewindLog = createRecordLog<RewindEntry>(join(APP_DIR, 'rewind.ndjson'), {
   cap: REWIND_CAP,
   legacy: { file: join(APP_DIR, 'rewind.json'), read: raw => { const v = JSON.parse(raw); return Array.isArray(v) ? v : [] } },
 })
+// Read the archive in the background from launch: loading it on first use
+// replayed ~18 MB synchronously and froze every window (seconds on slower PCs).
+void rewindLog.warm()
 function getRewind(): readonly RewindEntry[] { return rewindLog.all() }
 
 function rewindListItem(e: RewindEntry, snippet?: string) {

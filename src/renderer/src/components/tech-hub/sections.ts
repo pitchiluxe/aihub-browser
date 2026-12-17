@@ -23,7 +23,7 @@ export const SECTIONS: SectionDef[] = [
   { id: 'portfolio', label: 'Portfolio', file: 'profile.md', icon: Github, group: 'Build', blurb: 'LinkedIn and GitHub copy grounded in your work.', keywords: 'linkedin github readme bio' },
   { id: 'resume', label: 'Résumé', file: 'resume.docx', icon: FileText, group: 'Get hired', blurb: 'Tailor your résumé to a role or job post.', keywords: 'cv resume ats tailor' },
   { id: 'interview', label: 'Mock interview', file: 'interview.log', icon: Mic, group: 'Get hired', blurb: 'Practice questions with scored, specific feedback.', keywords: 'interview practice questions behavioral star mock' },
-  { id: 'jobs', label: 'Job search', file: 'jobs.sql', icon: Briefcase, group: 'Get hired', blurb: 'Search the big boards with your role prefilled.', keywords: 'jobs openings hiring linkedin indeed dice remote' },
+  { id: 'jobs', label: 'Job search', file: 'jobs.sql', icon: Briefcase, group: 'Get hired', blurb: 'Hiring Cafe, the big boards and an application tracker.', keywords: 'jobs openings hiring cafe hiringcafe linkedin indeed dice wellfound remote applications tracker' },
   { id: 'news', label: 'Tech news', file: 'feed.xml', icon: Newspaper, group: 'Stay current', blurb: 'Live headlines with an AI briefing for your role.', keywords: 'news headlines security cloud ai' },
 ]
 
